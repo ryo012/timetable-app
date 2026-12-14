@@ -76,6 +76,40 @@
       color: #9ca3af;
     }
 
+
+    /* --- 子ども用予定ボード --- */
+    .board-wrap { container-type: inline-size; width: 100%; }
+    .board { display:flex; flex-direction:row-reverse; width:100%; aspect-ratio:297/210; border:2px solid #3c3c3c; background:#fff; color:#111; font-family:"Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans CJK JP",sans-serif; }
+    .board > div { border-left:1px solid #3c3c3c; }
+    .board > div:last-child { border-left:none; }
+    .board .v { writing-mode:vertical-rl; text-orientation:upright; }
+    .board-date { width:12%; display:flex; flex-direction:column; align-items:center; padding-top:3cqw; }
+    .board-date .drow { font-size:3.2cqw; font-weight:700; line-height:1.25; }
+    .board-date .wd { font-size:3.2cqw; font-weight:700; margin-top:2cqw; }
+    .board-suru { width:8.5%; display:flex; justify-content:center; padding-top:3cqw; }
+    .board-suru .v { font-size:2.8cqw; font-weight:700; letter-spacing:.1em; }
+    .board-period { flex:1; display:flex; flex-direction:column; }
+    .board-period .num { height:9%; display:flex; align-items:center; justify-content:center; font-size:3cqw; font-weight:700; border-bottom:1px solid #3c3c3c; }
+    .board-period .subj { height:24%; display:flex; justify-content:center; align-items:flex-start; padding-top:1.2cqw; border-bottom:1px solid #3c3c3c; overflow:hidden; }
+    .board-period .subj .v { font-size:4.6cqw; font-weight:700; letter-spacing:.05em; white-space:nowrap; }
+    .board-period .detail { flex:1; display:flex; justify-content:center; padding-top:2.5cqw; overflow:hidden; }
+    .board-period .detail .v { font-size:2.7cqw; line-height:1.9; max-height:100%; }
+    .board-left { width:24.5%; display:flex; flex-direction:column; }
+    .board-left .half { flex:1; display:flex; flex-direction:row-reverse; overflow:hidden; }
+    .board-left .half:first-child { border-bottom:1px solid #3c3c3c; }
+    .board-left .label { width:15%; border-left:1px solid #3c3c3c; display:flex; justify-content:center; padding-top:2.5cqw; }
+    .board-left .label .v { font-size:2.3cqw; font-weight:700; letter-spacing:.08em; white-space:nowrap; }
+    .board-left .items { flex:1; display:flex; flex-direction:row-reverse; justify-content:flex-start; padding-top:3cqw; overflow:hidden; }
+    .board-left .items .v { font-size:2.6cqw; line-height:2.1; max-height:100%; }
+    @media print {
+      body.printing-board > *:not(#root) { display:none !important; }
+      body.printing-board #root > div > *:not(.board-modal) { display:none !important; }
+      body.printing-board .board-modal { position:static !important; background:none !important; padding:0 !important; display:block !important; }
+      body.printing-board .board-modal .no-board-print { display:none !important; }
+      body.printing-board .board-modal .board-card { box-shadow:none !important; padding:0 !important; max-width:none !important; width:100% !important; }
+      body.printing-board .board { width:281mm; height:194mm; }
+    }
+
     /* --- 印刷用スタイル (A4横 対応版) --- */
     @media print {
       @page {
@@ -587,6 +621,8 @@
       const [showTotalModal, setShowTotalModal] = useState(false);
       
       const [showExtraDay, setShowExtraDay] = useState(false);
+      const [boardDay, setBoardDay] = useState(null); // 子ども用ボード表示中の曜日
+      const [boardExtras, setBoardExtras] = useState({}); // day -> {homework, mochimono}
       const displayDays = showExtraDay ? [...DAYS, '特'] : DAYS;
 
       const scrollRef = useRef(null);
@@ -1240,6 +1276,7 @@
                         <span className="hidden sm:inline">累計確認</span>
                       </button>
                       <button onClick={handlePrint} className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-gray-600 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg shadow-sm"><Icons.Printer /> <span className="hidden sm:inline">PDF/印刷</span></button>
+                      <button onClick={() => { const t = new Date(); const idx = Math.min(4, Math.max(0, t.getDay())); setBoardDay(DAYS[idx === 0 ? 0 : idx - 1] || '月'); }} className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-gray-600 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg shadow-sm" title="子ども用予定ボード（A4横・縦書き）を表示・印刷"><Icons.Printer /> <span className="hidden sm:inline">子ども用ボード</span></button>
                       <div className="flex items-center gap-2 flex-grow max-w-sm">
                         <button onClick={undo} disabled={historyIndex <= 0} className="p-3 bg-gray-100 text-gray-600 rounded-lg disabled:opacity-30 active:bg-gray-200 transition-colors"><Icons.Undo /></button>
                         <button onClick={saveCurrentWeek} disabled={saving} className="flex-1 flex items-center justify-center gap-2 px-4 py-3 text-sm font-bold text-white bg-green-600 hover:bg-green-700 rounded-lg shadow-md transition-all disabled:opacity-50"><Icons.Save /> {saving ? '保存中' : '保存'}</button>
@@ -1260,6 +1297,76 @@
               )}
             </div>
           </main>
+
+
+          {boardDay && (() => {
+            const dayIdx = DAYS.indexOf(boardDay);
+            const monday = getWeekRange(currentDate).monday;
+            const date = new Date(monday); date.setDate(monday.getDate() + dayIdx);
+            const classes = (weeklyData[boardDay]?.classes || []);
+            const memo = weeklyData[boardDay]?.memo || '';
+            const extra = boardExtras[boardDay] || { homework: '', mochimono: '' };
+            const setExtra = (k, v) => setBoardExtras(prev => ({ ...prev, [boardDay]: { ...extra, [k]: v } }));
+            const cleanDetail = (t) => (t || '').replace(/[（(][０0][．.][５5][）)]\s*$/, '').trim();
+            const printBoard = () => { document.body.classList.add('printing-board'); const done = () => { document.body.classList.remove('printing-board'); window.removeEventListener('afterprint', done); }; window.addEventListener('afterprint', done); window.print(); setTimeout(done, 1000); };
+            return (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 modal-overlay board-modal">
+                <div className="bg-white rounded-xl shadow-xl w-full max-w-5xl p-4 board-card max-h-[95vh] overflow-y-auto">
+                  <div className="flex flex-wrap items-center gap-2 mb-3 no-board-print">
+                    <h3 className="font-bold text-gray-800 mr-2">子ども用予定ボード</h3>
+                    {DAYS.map(d => (
+                      <button key={d} onClick={() => setBoardDay(d)} className={`px-3 py-1.5 rounded-lg text-sm font-bold border ${boardDay === d ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-300'}`}>{d}</button>
+                    ))}
+                    <span className="flex-1"></span>
+                    <button onClick={printBoard} className="px-4 py-2 text-sm font-bold text-white bg-green-600 hover:bg-green-700 rounded-lg shadow">印刷 / PDF保存</button>
+                    <button onClick={() => setBoardDay(null)} className="px-4 py-2 text-sm font-bold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg">閉じる</button>
+                  </div>
+                  <div className="board-wrap">
+                    <div className="board">
+                      <div className="board-date">
+                        <div className="drow">{date.getMonth() + 1}</div>
+                        <div className="drow">月</div>
+                        <div className="drow">{date.getDate()}</div>
+                        <div className="drow">日</div>
+                        <div className="wd v">{boardDay}よう日</div>
+                      </div>
+                      <div className="board-suru"><div className="v">すること</div></div>
+                      {[0,1,2,3,4,5].map(i => {
+                        const c = classes[i] || {};
+                        const subj = (c.subject || '').trim();
+                        return (
+                          <div key={i} className="board-period">
+                            <div className="num">{i + 1}</div>
+                            <div className="subj"><div className="v">{subj || 'なし'}</div></div>
+                            <div className="detail">{cleanDetail(c.detail) && <div className="v">{cleanDetail(c.detail)}</div>}</div>
+                          </div>
+                        );
+                      })}
+                      <div className="board-left">
+                        <div className="half">
+                          <div className="label"><div className="v">家でのべんきょう</div></div>
+                          <div className="items">{extra.homework.split('\n').filter(x => x.trim()).map((t, i) => <div key={i} className="v">{t.trim()}</div>)}</div>
+                        </div>
+                        <div className="half">
+                          <div className="label"><div className="v">持ちもの</div></div>
+                          <div className="items">{extra.mochimono.split('\n').filter(x => x.trim()).map((t, i) => <div key={i} className="v">{t.trim()}</div>)}</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid sm:grid-cols-2 gap-3 mt-3 no-board-print">
+                    <label className="text-xs font-bold text-gray-600">家でのべんきょう（1行に1つ）
+                      <textarea value={extra.homework} onChange={e => setExtra('homework', e.target.value)} rows={3} className="mt-1 w-full p-2 text-sm border rounded-lg" placeholder={"かん字ドリル\nけいさんドリル"} />
+                    </label>
+                    <label className="text-xs font-bold text-gray-600">持ちもの（1行に1つ）
+                      <textarea value={extra.mochimono} onChange={e => setExtra('mochimono', e.target.value)} rows={3} className="mt-1 w-full p-2 text-sm border rounded-lg" placeholder="なわとび" />
+                    </label>
+                  </div>
+                  {memo && <p className="text-xs text-gray-500 mt-2 no-board-print">この日のメモ：{memo}</p>}
+                </div>
+              </div>
+            );
+          })()}
 
           {saveError && (
             <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-red-600 text-white px-4 py-3 rounded-lg shadow-xl flex items-center gap-3 z-50 max-w-[92vw]">

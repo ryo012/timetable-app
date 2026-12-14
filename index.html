@@ -1225,22 +1225,6 @@
                       <textarea value={currentSchedule[day]?.memo || ''} readOnly={activeTab === 'master'} onChange={(e) => activeTab === 'master' ? null : handleWeeklyMemoChange(day, e.target.value)} className={`w-full h-full p-2 text-xs border rounded-md resize-none outline-none focus:ring-2 focus:ring-blue-400 ${activeTab === 'master' ? 'bg-gray-100' : 'bg-white'}`} placeholder={activeTab === 'master' ? "固定メモ無効" : "メモ..."} />
                     </div>
                   ))}
-                  {activeTab === 'weekly' && (
-                    <React.Fragment>
-                      <div className="h-16 flex flex-col items-center justify-center bg-gray-100 rounded-lg text-gray-500 font-bold text-xs no-print">宿題</div>
-                      {displayDays.map(day => (
-                        <div key={`homework-${day}`} className="h-16 no-print">
-                          <textarea value={currentSchedule[day]?.homework || ''} onChange={(e) => handleChange(day, 'homework', null, e.target.value)} className="w-full h-full p-2 text-xs border rounded-md resize-none outline-none focus:ring-2 focus:ring-blue-400 bg-white" placeholder="宿題（1行に1つ）" />
-                        </div>
-                      ))}
-                      <div className="h-16 flex flex-col items-center justify-center bg-gray-100 rounded-lg text-gray-500 font-bold text-xs no-print">持ちもの</div>
-                      {displayDays.map(day => (
-                        <div key={`mochimono-${day}`} className="h-16 no-print">
-                          <textarea value={currentSchedule[day]?.mochimono || ''} onChange={(e) => handleChange(day, 'mochimono', null, e.target.value)} className="w-full h-full p-2 text-xs border rounded-md resize-none outline-none focus:ring-2 focus:ring-blue-400 bg-white" placeholder="持ちもの（1行に1つ）" />
-                        </div>
-                      ))}
-                    </React.Fragment>
-                  )}
                   <div className="h-10 flex items-center justify-center font-bold text-gray-400 text-xs print-header-cell">時限</div>
                   {weekDates.map((d, i) => (
                     <div key={i} className="h-10 bg-gray-50 rounded-lg flex flex-col items-center justify-center font-bold text-gray-700 print-header-cell leading-tight relative">
@@ -1268,6 +1252,31 @@
                 </div>
               </div>
             </div>
+
+            {activeTab === 'weekly' && (
+              <div className="mt-4 bg-white rounded-xl shadow-sm border border-gray-200 p-4 no-print overflow-x-auto">
+                <div className="min-w-[800px]">
+                  <div className={`grid ${showExtraDay ? 'grid-cols-[2.5rem_repeat(6,1fr)]' : 'grid-cols-[2.5rem_repeat(5,1fr)]'} gap-2`}>
+                    <div></div>
+                    {displayDays.map(day => (
+                      <div key={`hm-head-${day}`} className="text-center text-xs font-bold text-gray-600">{day}曜</div>
+                    ))}
+                    <div className="h-16 flex flex-col items-center justify-center bg-gray-100 rounded-lg text-gray-500 font-bold text-xs">宿題</div>
+                    {displayDays.map(day => (
+                      <div key={`homework-${day}`} className="h-16">
+                        <textarea value={currentSchedule[day]?.homework || ''} onChange={(e) => handleChange(day, 'homework', null, e.target.value)} className="w-full h-full p-2 text-xs border rounded-md resize-none outline-none focus:ring-2 focus:ring-blue-400 bg-white" placeholder="宿題（1行に1つ）" />
+                      </div>
+                    ))}
+                    <div className="h-16 flex flex-col items-center justify-center bg-gray-100 rounded-lg text-gray-500 font-bold text-xs">持ちもの</div>
+                    {displayDays.map(day => (
+                      <div key={`mochimono-${day}`} className="h-16">
+                        <textarea value={currentSchedule[day]?.mochimono || ''} onChange={(e) => handleChange(day, 'mochimono', null, e.target.value)} className="w-full h-full p-2 text-xs border rounded-md resize-none outline-none focus:ring-2 focus:ring-blue-400 bg-white" placeholder="持ちもの（1行に1つ）" />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="mt-6 mb-6 no-print">
               {activeTab === 'weekly' ? (

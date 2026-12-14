@@ -1362,7 +1362,7 @@
                       return (
                         <div key={i} className="board-period">
                           <div className="num">{i + 1}</div>
-                          <div className="subj"><div className="v">{subj || 'なし'}</div></div>
+                          <div className="subj"><div className="v">{subj === 'なし' ? '' : subj}</div></div>
                           <div className="detail">{cleanDetail(c.detail) && <div className="v">{cleanDetail(c.detail)}</div>}</div>
                         </div>
                       );

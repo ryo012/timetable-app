@@ -908,7 +908,7 @@
             const weekData = allData[weekId];
             if (weekData) {
               const data = migrateData(weekData);
-              DAYS.forEach(day => {
+              [...DAYS, '特'].forEach(day => {
                 if (data[day] && data[day].classes) {
                   data[day].classes.forEach(cls => {
                     const sub = cls.subject ? cls.subject.trim() : '';

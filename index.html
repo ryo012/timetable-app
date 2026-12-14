@@ -355,12 +355,12 @@
     };
 
     const EMPTY_SCHEDULE = {
-      '月': { classes: Array(CLASS_COUNT).fill({ subject: '', detail: '' }), memo: '', breaks: { lunch: true, noon_break: true, cleaning: true } },
-      '火': { classes: Array(CLASS_COUNT).fill({ subject: '', detail: '' }), memo: '', breaks: { lunch: true, noon_break: true, cleaning: true } },
-      '水': { classes: Array(CLASS_COUNT).fill({ subject: '', detail: '' }), memo: '', breaks: { lunch: true, noon_break: true, cleaning: true } },
-      '木': { classes: Array(CLASS_COUNT).fill({ subject: '', detail: '' }), memo: '', breaks: { lunch: true, noon_break: true, cleaning: true } },
-      '金': { classes: Array(CLASS_COUNT).fill({ subject: '', detail: '' }), memo: '', breaks: { lunch: true, noon_break: true, cleaning: true } },
-      '特': { classes: Array(CLASS_COUNT).fill({ subject: '', detail: '' }), memo: '', breaks: { lunch: true, noon_break: true, cleaning: true } }
+      '月': { classes: Array(CLASS_COUNT).fill({ subject: '', detail: '' }), memo: '', homework: '', mochimono: '', breaks: { lunch: true, noon_break: true, cleaning: true } },
+      '火': { classes: Array(CLASS_COUNT).fill({ subject: '', detail: '' }), memo: '', homework: '', mochimono: '', breaks: { lunch: true, noon_break: true, cleaning: true } },
+      '水': { classes: Array(CLASS_COUNT).fill({ subject: '', detail: '' }), memo: '', homework: '', mochimono: '', breaks: { lunch: true, noon_break: true, cleaning: true } },
+      '木': { classes: Array(CLASS_COUNT).fill({ subject: '', detail: '' }), memo: '', homework: '', mochimono: '', breaks: { lunch: true, noon_break: true, cleaning: true } },
+      '金': { classes: Array(CLASS_COUNT).fill({ subject: '', detail: '' }), memo: '', homework: '', mochimono: '', breaks: { lunch: true, noon_break: true, cleaning: true } },
+      '特': { classes: Array(CLASS_COUNT).fill({ subject: '', detail: '' }), memo: '', homework: '', mochimono: '', breaks: { lunch: true, noon_break: true, cleaning: true } }
     };
 
     const SUBJECT_COLORS = {
@@ -460,10 +460,12 @@
           if (Array.isArray(newData[d])) {
             const cls = newData[d].map(item => (typeof item === 'string' ? { subject: item, detail: '' } : item || { subject: '', detail: '' }));
             while (cls.length < CLASS_COUNT) cls.push({ subject: '', detail: '' });
-            newData[d] = { classes: cls, memo: '', breaks: { lunch: true, noon_break: true, cleaning: true } };
+            newData[d] = { classes: cls, memo: '', homework: '', mochimono: '', breaks: { lunch: true, noon_break: true, cleaning: true } };
           } else {
             if (!newData[d].classes) newData[d].classes = Array(CLASS_COUNT).fill({ subject: '', detail: '' });
             if (typeof newData[d].memo === 'undefined') newData[d].memo = '';
+            if (typeof newData[d].homework !== 'string') newData[d].homework = '';
+            if (typeof newData[d].mochimono !== 'string') newData[d].mochimono = '';
             if (!newData[d].breaks) newData[d].breaks = { lunch: true, noon_break: true, cleaning: true };
 
             newData[d].classes = newData[d].classes.map(item => (typeof item === 'string' ? { subject: item, detail: '' } : item || { subject: '', detail: '' }));
@@ -625,7 +627,6 @@
       
       const [showExtraDay, setShowExtraDay] = useState(false);
       const [boardDay, setBoardDay] = useState(null); // 子ども用ボード表示中の曜日
-      const [boardExtras, setBoardExtras] = useState({}); // day -> {homework, mochimono}
       const [boardPrintAll, setBoardPrintAll] = useState(false);
       const displayDays = showExtraDay ? [...DAYS, '特'] : DAYS;
 
@@ -998,7 +999,7 @@
         }
 
         const newData = { ...target };
-        if (index === 'memo') newData[day] = { ...newData[day], memo: value };
+        if (index === 'memo' || index === 'homework' || index === 'mochimono') newData[day] = { ...newData[day], [index]: value };
         else if (index === 'break') {
           if (!newData[day].breaks) newData[day].breaks = { lunch: true, noon_break: true, cleaning: true };
           newData[day].breaks = { ...newData[day].breaks, [field]: !newData[day].breaks[field] };
@@ -1224,6 +1225,22 @@
                       <textarea value={currentSchedule[day]?.memo || ''} readOnly={activeTab === 'master'} onChange={(e) => activeTab === 'master' ? null : handleWeeklyMemoChange(day, e.target.value)} className={`w-full h-full p-2 text-xs border rounded-md resize-none outline-none focus:ring-2 focus:ring-blue-400 ${activeTab === 'master' ? 'bg-gray-100' : 'bg-white'}`} placeholder={activeTab === 'master' ? "固定メモ無効" : "メモ..."} />
                     </div>
                   ))}
+                  {activeTab === 'weekly' && (
+                    <React.Fragment>
+                      <div className="h-16 flex flex-col items-center justify-center bg-gray-100 rounded-lg text-gray-500 font-bold text-xs no-print">宿題</div>
+                      {displayDays.map(day => (
+                        <div key={`homework-${day}`} className="h-16 no-print">
+                          <textarea value={currentSchedule[day]?.homework || ''} onChange={(e) => handleChange(day, 'homework', null, e.target.value)} className="w-full h-full p-2 text-xs border rounded-md resize-none outline-none focus:ring-2 focus:ring-blue-400 bg-white" placeholder="宿題（1行に1つ）" />
+                        </div>
+                      ))}
+                      <div className="h-16 flex flex-col items-center justify-center bg-gray-100 rounded-lg text-gray-500 font-bold text-xs no-print">持ちもの</div>
+                      {displayDays.map(day => (
+                        <div key={`mochimono-${day}`} className="h-16 no-print">
+                          <textarea value={currentSchedule[day]?.mochimono || ''} onChange={(e) => handleChange(day, 'mochimono', null, e.target.value)} className="w-full h-full p-2 text-xs border rounded-md resize-none outline-none focus:ring-2 focus:ring-blue-400 bg-white" placeholder="持ちもの（1行に1つ）" />
+                        </div>
+                      ))}
+                    </React.Fragment>
+                  )}
                   <div className="h-10 flex items-center justify-center font-bold text-gray-400 text-xs print-header-cell">時限</div>
                   {weekDates.map((d, i) => (
                     <div key={i} className="h-10 bg-gray-50 rounded-lg flex flex-col items-center justify-center font-bold text-gray-700 print-header-cell leading-tight relative">
@@ -1309,8 +1326,8 @@
             const date = new Date(monday); date.setDate(monday.getDate() + dayIdx);
             const classes = (weeklyData[boardDay]?.classes || []);
             const memo = weeklyData[boardDay]?.memo || '';
-            const extra = boardExtras[boardDay] || { homework: '', mochimono: '' };
-            const setExtra = (k, v) => setBoardExtras(prev => ({ ...prev, [boardDay]: { ...extra, [k]: v } }));
+            const extra = { homework: weeklyData[boardDay]?.homework || '', mochimono: weeklyData[boardDay]?.mochimono || '' };
+            const setExtra = (k, v) => handleChange(boardDay, k, null, v);
             const cleanDetail = (t) => (t || '').replace(/[（(][０0][．.][５5][）)]\s*$/, '').trim();
             const printBoard = () => { document.body.classList.add('printing-board'); const done = () => { document.body.classList.remove('printing-board'); setBoardPrintAll(false); window.removeEventListener('afterprint', done); }; window.addEventListener('afterprint', done); window.print(); setTimeout(done, 1000); };
             const printBoardAll = () => { setBoardPrintAll(true); setTimeout(printBoard, 80); };
@@ -1318,7 +1335,7 @@
               const di = DAYS.indexOf(day);
               const dt = new Date(monday); dt.setDate(monday.getDate() + di);
               const cls = (weeklyData[day]?.classes || []);
-              const ex = boardExtras[day] || { homework: '', mochimono: '' };
+              const ex = { homework: weeklyData[day]?.homework || '', mochimono: weeklyData[day]?.mochimono || '' };
               return (
                 <div className="board-wrap board-page" key={day}>
                   <div className="board">

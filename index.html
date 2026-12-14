@@ -565,7 +565,7 @@
       const [fixedTab, setFixedTab] = useState('A');
       const [currentDate, setCurrentDate] = useState(new Date());
       const [schoolStartDate, setSchoolStartDate] = useState(new Date('2026-04-06T00:00:00'));
-      const [assignedGrade, setAssignedGrade] = useState('5');
+      const [assignedGrade, setAssignedGrade] = useState('3');
       const [calendarId, setCalendarId] = useState('');
       const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
@@ -732,7 +732,7 @@
       const applyInitialData = (result, fromCache) => {
         if (result.settings) {
           if (result.settings.startDate) setSchoolStartDate(new Date(result.settings.startDate));
-          if (result.settings.assignedGrade) setAssignedGrade(result.settings.assignedGrade);
+          if (result.settings.assignedGrade) setAssignedGrade(String(result.settings.assignedGrade));
           if (result.settings.calendarId) setCalendarId(result.settings.calendarId);
         }
         let initialA = null;
@@ -909,9 +909,9 @@
         if (Object.keys(pendingSavesRef.current).length === 0 && autosaveTimerRef.current) { clearTimeout(autosaveTimerRef.current); autosaveTimerRef.current = null; }
         return enqueueSaveData(key, label, data, { onSuccess: () => { if (successMessage) showNotification(successMessage); } });
       };
-      const scheduleSettingsAutosave = () => {
+      const scheduleSettingsAutosave = (gradeOverride) => {
         const val = document.getElementById('settings-start-date')?.value;
-        const grade = document.getElementById('settings-grade')?.value;
+        const grade = gradeOverride || document.getElementById('settings-grade')?.value || assignedGrade;
         const calId = document.getElementById('settings-calendar-id')?.value;
         if (!val) return;
         pendingSettingsRef.current = { startDate: val, assignedGrade: grade, calendarId: calId };
@@ -1357,7 +1357,7 @@
                 </div>
                 <div className="mb-4">
                   <label className="block text-sm font-bold text-gray-700 mb-2">担当学年</label>
-                  <select onChange={scheduleSettingsAutosave} defaultValue={assignedGrade} id="settings-grade" className="w-full p-2 border border-gray-300 rounded-lg">
+                  <select onChange={(e) => { setAssignedGrade(e.target.value); scheduleSettingsAutosave(e.target.value); }} value={assignedGrade} id="settings-grade" className="w-full p-2 border border-gray-300 rounded-lg">
                     <option value="1">1年生</option>
                     <option value="2">2年生</option>
                     <option value="3">3年生</option>

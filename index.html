@@ -108,6 +108,9 @@
       body.printing-board .board-modal .no-board-print { display:none !important; }
       body.printing-board .board-modal .board-card { box-shadow:none !important; padding:0 !important; max-width:none !important; width:100% !important; }
       body.printing-board .board { width:281mm; height:194mm; }
+      body.printing-board .board-card { max-height:none !important; overflow:visible !important; }
+      body.printing-board .board-page { page-break-after:always; break-after:page; }
+      body.printing-board .board-page:last-child { page-break-after:auto; break-after:auto; }
     }
 
     /* --- 印刷用スタイル (A4横 対応版) --- */
@@ -623,6 +626,7 @@
       const [showExtraDay, setShowExtraDay] = useState(false);
       const [boardDay, setBoardDay] = useState(null); // 子ども用ボード表示中の曜日
       const [boardExtras, setBoardExtras] = useState({}); // day -> {homework, mochimono}
+      const [boardPrintAll, setBoardPrintAll] = useState(false);
       const displayDays = showExtraDay ? [...DAYS, '特'] : DAYS;
 
       const scrollRef = useRef(null);
@@ -1308,7 +1312,49 @@
             const extra = boardExtras[boardDay] || { homework: '', mochimono: '' };
             const setExtra = (k, v) => setBoardExtras(prev => ({ ...prev, [boardDay]: { ...extra, [k]: v } }));
             const cleanDetail = (t) => (t || '').replace(/[（(][０0][．.][５5][）)]\s*$/, '').trim();
-            const printBoard = () => { document.body.classList.add('printing-board'); const done = () => { document.body.classList.remove('printing-board'); window.removeEventListener('afterprint', done); }; window.addEventListener('afterprint', done); window.print(); setTimeout(done, 1000); };
+            const printBoard = () => { document.body.classList.add('printing-board'); const done = () => { document.body.classList.remove('printing-board'); setBoardPrintAll(false); window.removeEventListener('afterprint', done); }; window.addEventListener('afterprint', done); window.print(); setTimeout(done, 1000); };
+            const printBoardAll = () => { setBoardPrintAll(true); setTimeout(printBoard, 80); };
+            const renderBoard = (day) => {
+              const di = DAYS.indexOf(day);
+              const dt = new Date(monday); dt.setDate(monday.getDate() + di);
+              const cls = (weeklyData[day]?.classes || []);
+              const ex = boardExtras[day] || { homework: '', mochimono: '' };
+              return (
+                <div className="board-wrap board-page" key={day}>
+                  <div className="board">
+                    <div className="board-date">
+                      <div className="drow">{dt.getMonth() + 1}</div>
+                      <div className="drow">月</div>
+                      <div className="drow">{dt.getDate()}</div>
+                      <div className="drow">日</div>
+                      <div className="wd v">{day}よう日</div>
+                    </div>
+                    <div className="board-suru"><div className="v">すること</div></div>
+                    {[0,1,2,3,4,5].map(i => {
+                      const c = cls[i] || {};
+                      const subj = (c.subject || '').trim();
+                      return (
+                        <div key={i} className="board-period">
+                          <div className="num">{i + 1}</div>
+                          <div className="subj"><div className="v">{subj || 'なし'}</div></div>
+                          <div className="detail">{cleanDetail(c.detail) && <div className="v">{cleanDetail(c.detail)}</div>}</div>
+                        </div>
+                      );
+                    })}
+                    <div className="board-left">
+                      <div className="half">
+                        <div className="label"><div className="v">家でのべんきょう</div></div>
+                        <div className="items">{ex.homework.split('\n').filter(x => x.trim()).map((t, i) => <div key={i} className="v">{t.trim()}</div>)}</div>
+                      </div>
+                      <div className="half">
+                        <div className="label"><div className="v">持ちもの</div></div>
+                        <div className="items">{ex.mochimono.split('\n').filter(x => x.trim()).map((t, i) => <div key={i} className="v">{t.trim()}</div>)}</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            };
             return (
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 modal-overlay board-modal">
                 <div className="bg-white rounded-xl shadow-xl w-full max-w-5xl p-4 board-card max-h-[95vh] overflow-y-auto">
@@ -1319,41 +1365,10 @@
                     ))}
                     <span className="flex-1"></span>
                     <button onClick={printBoard} className="px-4 py-2 text-sm font-bold text-white bg-green-600 hover:bg-green-700 rounded-lg shadow">印刷 / PDF保存</button>
+                    <button onClick={printBoardAll} className="px-4 py-2 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow">月〜金まとめて印刷 / PDF保存</button>
                     <button onClick={() => setBoardDay(null)} className="px-4 py-2 text-sm font-bold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg">閉じる</button>
                   </div>
-                  <div className="board-wrap">
-                    <div className="board">
-                      <div className="board-date">
-                        <div className="drow">{date.getMonth() + 1}</div>
-                        <div className="drow">月</div>
-                        <div className="drow">{date.getDate()}</div>
-                        <div className="drow">日</div>
-                        <div className="wd v">{boardDay}よう日</div>
-                      </div>
-                      <div className="board-suru"><div className="v">すること</div></div>
-                      {[0,1,2,3,4,5].map(i => {
-                        const c = classes[i] || {};
-                        const subj = (c.subject || '').trim();
-                        return (
-                          <div key={i} className="board-period">
-                            <div className="num">{i + 1}</div>
-                            <div className="subj"><div className="v">{subj || 'なし'}</div></div>
-                            <div className="detail">{cleanDetail(c.detail) && <div className="v">{cleanDetail(c.detail)}</div>}</div>
-                          </div>
-                        );
-                      })}
-                      <div className="board-left">
-                        <div className="half">
-                          <div className="label"><div className="v">家でのべんきょう</div></div>
-                          <div className="items">{extra.homework.split('\n').filter(x => x.trim()).map((t, i) => <div key={i} className="v">{t.trim()}</div>)}</div>
-                        </div>
-                        <div className="half">
-                          <div className="label"><div className="v">持ちもの</div></div>
-                          <div className="items">{extra.mochimono.split('\n').filter(x => x.trim()).map((t, i) => <div key={i} className="v">{t.trim()}</div>)}</div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+                  {boardPrintAll ? DAYS.map(d => renderBoard(d)) : renderBoard(boardDay)}
                   <div className="grid sm:grid-cols-2 gap-3 mt-3 no-board-print">
                     <label className="text-xs font-bold text-gray-600">家でのべんきょう（1行に1つ）
                       <textarea value={extra.homework} onChange={e => setExtra('homework', e.target.value)} rows={3} className="mt-1 w-full p-2 text-sm border rounded-lg" placeholder={"かん字ドリル\nけいさんドリル"} />

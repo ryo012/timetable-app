@@ -577,6 +577,7 @@
       const [saving, setSaving] = useState(false);
       const [notification, setNotification] = useState(null);
       const [saveError, setSaveError] = useState(null); // { message, retry }
+      const [saveStatus, setSaveStatus] = useState({ state: 'idle', time: null }); // idle|dirty|saving|saved|error
       const [confirmModal, setConfirmModal] = useState({ isOpen: false, message: '', onConfirm: null });
       const [applyModalOpen, setApplyModalOpen] = useState(false);
 
@@ -591,6 +592,17 @@
       const scrollRef = useRef(null);
       const [history, setHistory] = useState([]);
       const [historyIndex, setHistoryIndex] = useState(-1);
+      // 自動保存まわり（レンダーをまたいで保持する）
+      const autosaveTimerRef = useRef(null);
+      const settingsTimerRef = useRef(null);
+      const pendingSavesRef = useRef({}); // key -> { label, data, version }
+      const pendingSettingsRef = useRef(null);
+      const saveChainRef = useRef(Promise.resolve());
+      const queuedSavesRef = useRef(0);
+      const failedSaveKeysRef = useRef(new Set());
+      const saveVersionRef = useRef({});
+      const editedVersionRef = useRef(0);
+      const weekLoadSeqRef = useRef(0);
 
       // ★ GAS URL未設定ならセットアップ画面を表示
       if (!gasUrl) {
@@ -698,6 +710,10 @@
         }, 300);
       };
 
+      const runGASPromise = (funcName, args) => new Promise((resolve, reject) => {
+        runGAS(funcName, args, resolve, reject);
+      });
+
       const fetchWeekDataPromise = (weekId) => {
         return new Promise((resolve) => {
           runGAS('loadData', [weekId],
@@ -742,7 +758,9 @@
           applyInitialData(cached, true);
           setLoading(false);
           // ② バックグラウンドでGASから最新データを取得して静かに更新
+          const editVersionAtLoad = editedVersionRef.current;
           runGAS('getInitialData', [today], (result) => {
+            if (editedVersionRef.current !== editVersionAtLoad) return; // 編集中は上書きしない
             saveCache('initialData', result);
             applyInitialData(result, false);
           }, (err) => {
@@ -765,6 +783,8 @@
       useEffect(() => {
         if (!schoolStartDate || loading) return;
         const weekId = getWeekId(currentDate, schoolStartDate);
+        const loadSeq = ++weekLoadSeqRef.current;
+        const editVersionAtLoad = editedVersionRef.current;
 
         // ① キャッシュがあれば即座に表示
         const cached = loadCache(`week_${weekId}`);
@@ -777,6 +797,8 @@
 
         // ② バックグラウンドでGASから最新週データを取得
         runGAS('loadData', [weekId], (data) => {
+          if (loadSeq !== weekLoadSeqRef.current) return; // 古い週のレスポンスは捨てる
+          if (editedVersionRef.current !== editVersionAtLoad) return; // 編集中は上書きしない
           const syncedData = migrateData(data);
           saveCache(`week_${weekId}`, syncedData);
           setWeeklyData(syncedData);
@@ -809,8 +831,8 @@
         setHistoryIndex(nextHistory.length - 1);
       };
 
-      const undo = () => { if (historyIndex > 0) { const prev = JSON.parse(history[historyIndex - 1]); setWeeklyData(prev); setHistoryIndex(historyIndex - 1); showNotification("元に戻しました"); } };
-      const redo = () => { if (historyIndex < history.length - 1) { const next = JSON.parse(history[historyIndex + 1]); setWeeklyData(next); setHistoryIndex(historyIndex + 1); showNotification("やり直しました"); } };
+      const undo = () => { if (historyIndex > 0) { const prev = JSON.parse(history[historyIndex - 1]); setWeeklyData(prev); setHistoryIndex(historyIndex - 1); editedVersionRef.current++; scheduleAutosave(getWeekId(currentDate, schoolStartDate), "週の予定", prev); showNotification("元に戻しました"); } };
+      const redo = () => { if (historyIndex < history.length - 1) { const next = JSON.parse(history[historyIndex + 1]); setWeeklyData(next); setHistoryIndex(historyIndex + 1); editedVersionRef.current++; scheduleAutosave(getWeekId(currentDate, schoolStartDate), "週の予定", next); showNotification("やり直しました"); } };
 
       const showNotification = (msg) => { setNotification(msg); setTimeout(() => setNotification(null), 3000); };
 
@@ -820,19 +842,109 @@
         setSaveError({ message: `${label}の保存に失敗しました（${err && err.message ? err.message : '通信エラー'}）。内容は画面に残っています。`, retry: retryFn });
       };
 
+      // ---- 自動保存（デバウンス＋直列キュー） ----
+      const formatSaveTime = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+      const refreshSaveStatusAfterJob = () => {
+        if (Object.keys(pendingSavesRef.current).length > 0 || pendingSettingsRef.current) setSaveStatus({ state: 'dirty', time: null });
+      };
+      const enqueueSaveJob = (key, label, jobFn, opts = {}) => {
+        queuedSavesRef.current++;
+        const run = async () => {
+          setSaving(true);
+          setSaveStatus({ state: 'saving', time: null });
+          try {
+            await jobFn();
+            failedSaveKeysRef.current.delete(key);
+            setSaveError(null);
+            if (opts.onSuccess) opts.onSuccess();
+            if (queuedSavesRef.current <= 1 && Object.keys(pendingSavesRef.current).length === 0 && !pendingSettingsRef.current) {
+              setSaveStatus({ state: 'saved', time: formatSaveTime() });
+            } else refreshSaveStatusAfterJob();
+            return true;
+          } catch (err) {
+            failedSaveKeysRef.current.add(key);
+            setSaveStatus({ state: 'error', time: null });
+            const retry = opts.retry || (() => enqueueSaveJob(key, label, jobFn, opts));
+            setSaveError({ message: `${label}の保存に失敗しました（${err && err.message ? err.message : '通信エラー'}）。内容は画面に残っています。`, retry });
+            if (opts.onFailure) opts.onFailure(err);
+            return false;
+          } finally {
+            queuedSavesRef.current--;
+            if (queuedSavesRef.current === 0) setSaving(false);
+          }
+        };
+        const result = saveChainRef.current.then(run, run);
+        saveChainRef.current = result;
+        return result;
+      };
+      const enqueueSaveData = (key, label, data, opts = {}) => {
+        const version = opts.version || 0;
+        const retry = () => {
+          const pending = pendingSavesRef.current[key];
+          if (pending && pending.version > version) return flushAutosave(); // 新しい編集があるならそちらを保存
+          return enqueueSaveData(key, label, data, opts);
+        };
+        return enqueueSaveJob(key, label, () => runGASPromise('saveData', [key, data]), { ...opts, retry });
+      };
+      const scheduleAutosave = (key, label, data) => {
+        const version = (saveVersionRef.current[key] || 0) + 1;
+        saveVersionRef.current[key] = version;
+        pendingSavesRef.current[key] = { label, data, version };
+        setSaveStatus({ state: 'dirty', time: null });
+        if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = setTimeout(() => { flushAutosave(); }, 2000);
+      };
+      const flushAutosave = async () => {
+        if (autosaveTimerRef.current) { clearTimeout(autosaveTimerRef.current); autosaveTimerRef.current = null; }
+        const entries = Object.entries(pendingSavesRef.current);
+        pendingSavesRef.current = {};
+        const jobs = entries.map(([key, p]) => enqueueSaveData(key, p.label, p.data, { version: p.version }));
+        if (pendingSettingsRef.current) jobs.push(flushSettingsAutosave());
+        if (jobs.length === 0) await saveChainRef.current;
+        else await Promise.all(jobs);
+        return failedSaveKeysRef.current.size === 0;
+      };
+      const manualSaveData = (key, label, data, successMessage) => {
+        if (pendingSavesRef.current[key]) delete pendingSavesRef.current[key];
+        if (Object.keys(pendingSavesRef.current).length === 0 && autosaveTimerRef.current) { clearTimeout(autosaveTimerRef.current); autosaveTimerRef.current = null; }
+        return enqueueSaveData(key, label, data, { onSuccess: () => { if (successMessage) showNotification(successMessage); } });
+      };
+      const scheduleSettingsAutosave = () => {
+        const val = document.getElementById('settings-start-date')?.value;
+        const grade = document.getElementById('settings-grade')?.value;
+        const calId = document.getElementById('settings-calendar-id')?.value;
+        if (!val) return;
+        pendingSettingsRef.current = { startDate: val, assignedGrade: grade, calendarId: calId };
+        setSaveStatus({ state: 'dirty', time: null });
+        if (settingsTimerRef.current) clearTimeout(settingsTimerRef.current);
+        settingsTimerRef.current = setTimeout(() => { flushSettingsAutosave(); }, 2000);
+      };
+      const flushSettingsAutosave = () => {
+        if (settingsTimerRef.current) { clearTimeout(settingsTimerRef.current); settingsTimerRef.current = null; }
+        const settings = pendingSettingsRef.current;
+        if (!settings) return Promise.resolve(true);
+        pendingSettingsRef.current = null;
+        return enqueueSaveJob('settings', '設定', () => runGASPromise('saveSettings', [settings]), {
+          onSuccess: () => { setSchoolStartDate(new Date(settings.startDate)); setAssignedGrade(settings.assignedGrade); setCalendarId(settings.calendarId); },
+          retry: () => { pendingSettingsRef.current = settings; return flushSettingsAutosave(); },
+        });
+      };
+      // 未保存のままページを閉じようとしたら警告
+      useEffect(() => {
+        const handler = (e) => {
+          if (Object.keys(pendingSavesRef.current).length > 0 || pendingSettingsRef.current || queuedSavesRef.current > 0) { e.preventDefault(); e.returnValue = ''; }
+        };
+        window.addEventListener('beforeunload', handler);
+        return () => window.removeEventListener('beforeunload', handler);
+      }, []);
+
       const handleSaveSettings = () => {
         const val = document.getElementById('settings-start-date').value;
         const grade = document.getElementById('settings-grade').value;
         const calId = document.getElementById('settings-calendar-id').value; // ★カレンダーID取得
         if (!val) return;
-        setSchoolStartDate(new Date(val));
-        setAssignedGrade(grade);
-        setCalendarId(calId);
-        runGAS('saveSettings', [{ startDate: val, assignedGrade: grade, calendarId: calId }], () => {
-          setSaveError(null);
-          showNotification("設定を保存しました");
-          setIsSettingsOpen(false);
-        }, handleSaveFailure("設定", handleSaveSettings));
+        pendingSettingsRef.current = { startDate: val, assignedGrade: grade, calendarId: calId };
+        flushSettingsAutosave().then((ok) => { if (ok) { showNotification("設定を保存しました"); setIsSettingsOpen(false); } });
       };
 
       const handleChange = (day, index, field, value) => {
@@ -856,7 +968,13 @@
           newData[day].classes = newClasses;
         }
         setTarget(newData);
-        if (activeTab === 'weekly') saveToHistory(newData);
+        editedVersionRef.current++;
+        if (activeTab === 'weekly') {
+          saveToHistory(newData);
+          scheduleAutosave(getWeekId(currentDate, schoolStartDate), "週の予定", newData);
+        } else {
+          scheduleAutosave(fixedTab === 'A' ? 'masterA' : 'masterB', `固定【パターン${fixedTab}】`, newData);
+        }
       };
 
       const handleMasterClassChange = (d, i, f, v) => handleChange(d, i, f, v);
@@ -867,14 +985,28 @@
       const handleWeeklyBreakToggle = (d, id) => handleChange(d, 'break', id, null);
 
       const saveMaster = () => {
-        setSaving(true);
         const key = fixedTab === 'A' ? 'masterA' : 'masterB';
         const data = fixedTab === 'A' ? masterDataA : masterDataB;
-        runGAS('saveData', [key, data], () => { setSaving(false); setSaveError(null); showNotification(`固定【パターン${fixedTab}】を保存しました`); }, handleSaveFailure(`固定【パターン${fixedTab}】`, saveMaster));
+        manualSaveData(key, `固定【パターン${fixedTab}】`, data, `固定【パターン${fixedTab}】を保存しました`);
       };
 
-      const saveCurrentWeek = () => { const weekId = getWeekId(currentDate, schoolStartDate); setSaving(true); runGAS('saveData', [weekId, weeklyData], () => { setSaving(false); setSaveError(null); showNotification("週の予定を保存しました"); }, handleSaveFailure("週の予定", saveCurrentWeek)); };
-      const changeWeek = (offset) => { const newDate = new Date(currentDate); newDate.setDate(newDate.getDate() + (offset * 7)); setCurrentDate(newDate); };
+      const saveCurrentWeek = () => { manualSaveData(getWeekId(currentDate, schoolStartDate), "週の予定", weeklyData, "週の予定を保存しました"); };
+      const navigateWeek = async (newDate) => {
+        const weekId = getWeekId(currentDate, schoolStartDate);
+        const hasPending = Object.keys(pendingSavesRef.current).length > 0 || pendingSettingsRef.current || queuedSavesRef.current > 0;
+        if (!hasPending && !failedSaveKeysRef.current.has(weekId)) { setCurrentDate(newDate); return; }
+        if (!pendingSavesRef.current[weekId] && failedSaveKeysRef.current.has(weekId)) {
+          pendingSavesRef.current[weekId] = { label: "週の予定", data: weeklyData, version: (saveVersionRef.current[weekId] || 0) + 1 };
+        }
+        const ok = await flushAutosave();
+        if (ok) { setCurrentDate(newDate); return; }
+        setConfirmModal({
+          isOpen: true,
+          message: "保存に失敗しました。このまま週を切り替えますか？\n未保存の変更は失われます。",
+          onConfirm: () => setCurrentDate(newDate),
+        });
+      };
+      const changeWeek = (offset) => { const newDate = new Date(currentDate); newDate.setDate(newDate.getDate() + (offset * 7)); navigateWeek(newDate); };
 
       const applyMaster = (type) => {
         const sourceData = type === 'A' ? masterDataA : masterDataB;
@@ -889,8 +1021,12 @@
         });
         setWeeklyData(newWeeklyData);
         saveToHistory(newWeeklyData);
-        setSaving(true);
-        runGAS('saveData', [weekId, newWeeklyData], () => { setSaving(false); setSaveError(null); setApplyModalOpen(false); showNotification(`固定【パターン${type}】を反映しました`); }, (err) => { setApplyModalOpen(false); handleSaveFailure(`固定【パターン${type}】の反映`, () => applyMaster(type))(err); });
+        editedVersionRef.current++;
+        if (pendingSavesRef.current[weekId]) delete pendingSavesRef.current[weekId];
+        enqueueSaveData(weekId, `固定【パターン${type}】の反映`, newWeeklyData, {
+          onSuccess: () => { setApplyModalOpen(false); showNotification(`固定【パターン${type}】を反映しました`); },
+          onFailure: () => setApplyModalOpen(false),
+        });
       };
 
       const clearWeek = () => {
@@ -901,8 +1037,8 @@
             const empty = migrateData(null);
             setWeeklyData(empty);
             saveToHistory(empty);
-            setSaving(true);
-            runGAS('saveData', [weekId, empty], () => { setSaving(false); setSaveError(null); showNotification("クリアしました"); }, handleSaveFailure("クリア", saveCurrentWeek));
+            editedVersionRef.current++;
+            manualSaveData(weekId, "クリア", empty, "クリアしました");
           }
         });
       };
@@ -977,6 +1113,8 @@
             });
             setWeeklyData(newWeeklyData);
             saveToHistory(newWeeklyData);
+            editedVersionRef.current++;
+            scheduleAutosave(getWeekId(currentDate, schoolStartDate), "週の予定", newWeeklyData);
             showNotification(`${count}件の予定を取り込みました`);
           }
         }, (err) => {
@@ -1005,6 +1143,9 @@
                   <button onClick={() => setActiveTab('weekly')} className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${activeTab === 'weekly' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500'}`}>週の予定</button>
                   <button onClick={() => setActiveTab('master')} className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${activeTab === 'master' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500'}`}>固定時間割</button>
                 </nav>
+                <span className={`hidden sm:inline text-xs font-medium ${saveStatus.state === 'error' ? 'text-red-600' : saveStatus.state === 'saved' ? 'text-green-600' : 'text-gray-400'}`}>
+                  {saveStatus.state === 'saving' ? '保存中…' : saveStatus.state === 'dirty' ? '未保存の変更' : saveStatus.state === 'saved' ? `保存済み ${saveStatus.time}` : saveStatus.state === 'error' ? '保存に失敗' : ''}
+                </span>
                 <button onClick={() => setIsSettingsOpen(true)} className="p-2 text-gray-500 hover:bg-gray-100 rounded-full transition-colors"><Icons.Settings /></button>
               </div>
             </div>
@@ -1074,7 +1215,7 @@
                       </div>
                       <div className="flex overflow-x-auto gap-2 pb-2 snap-x" ref={scrollRef}>
                         {schoolWeeks.map(week => (
-                          <button key={week.no} data-week={week.no} onClick={() => setCurrentDate(week.start)} className={`flex-shrink-0 snap-center px-4 py-2 rounded-lg border text-center transition-all ${weekNo === week.no ? 'bg-blue-600 text-white border-blue-600 shadow-md transform scale-105' : 'bg-white text-gray-600 border-gray-200 hover:border-blue-300'}`}>
+                          <button key={week.no} data-week={week.no} onClick={() => navigateWeek(week.start)} className={`flex-shrink-0 snap-center px-4 py-2 rounded-lg border text-center transition-all ${weekNo === week.no ? 'bg-blue-600 text-white border-blue-600 shadow-md transform scale-105' : 'bg-white text-gray-600 border-gray-200 hover:border-blue-300'}`}>
                             <div className="text-xs font-bold whitespace-nowrap">{week.label}</div>
                             <div className={`text-[10px] whitespace-nowrap ${weekNo === week.no ? 'text-blue-100' : 'text-gray-400'}`}>{week.dateRange}</div>
                           </button>
@@ -1212,11 +1353,11 @@
                 <div className="flex items-center gap-3 mb-4 text-gray-700"><Icons.Settings className="w-6 h-6" /><h3 className="text-lg font-bold">設定</h3></div>
                 <div className="mb-4">
                   <label className="block text-sm font-bold text-gray-700 mb-2">年度開始日（第1週の月曜日）</label>
-                  <input type="date" defaultValue={schoolStartDate.toISOString().split('T')[0]} id="settings-start-date" className="w-full p-2 border border-gray-300 rounded-lg" />
+                  <input type="date" onChange={scheduleSettingsAutosave} defaultValue={schoolStartDate.toISOString().split('T')[0]} id="settings-start-date" className="w-full p-2 border border-gray-300 rounded-lg" />
                 </div>
                 <div className="mb-4">
                   <label className="block text-sm font-bold text-gray-700 mb-2">担当学年</label>
-                  <select defaultValue={assignedGrade} id="settings-grade" className="w-full p-2 border border-gray-300 rounded-lg">
+                  <select onChange={scheduleSettingsAutosave} defaultValue={assignedGrade} id="settings-grade" className="w-full p-2 border border-gray-300 rounded-lg">
                     <option value="1">1年生</option>
                     <option value="2">2年生</option>
                     <option value="3">3年生</option>
@@ -1227,7 +1368,7 @@
                 </div>
                 <div className="mb-4">
                   <label className="block text-sm font-bold text-gray-700 mb-2">カレンダーID (任意)</label>
-                  <input type="text" defaultValue={calendarId} placeholder="空欄でデフォルトカレンダーを使用" id="settings-calendar-id" className="w-full p-2 border border-gray-300 rounded-lg text-sm" />
+                  <input type="text" onChange={scheduleSettingsAutosave} defaultValue={calendarId} placeholder="空欄でデフォルトカレンダーを使用" id="settings-calendar-id" className="w-full p-2 border border-gray-300 rounded-lg text-sm" />
                   <p className="text-xs text-gray-400 mt-1">※Googleカレンダーの設定ページから確認できます</p>
                 </div>
                 <div className="mb-6 border-t pt-4">
@@ -1235,6 +1376,7 @@
                   <input type="text" defaultValue={gasUrl} id="settings-gas-url" className="w-full p-2 border border-gray-300 rounded-lg text-xs font-mono" readOnly />
                   <button onClick={() => { if (confirm('接続を解除してセットアップ画面に戻りますか？\n（データはGoogleスプレッドシートに残ります）')) { localStorage.removeItem('user_gas_url'); localStorage.removeItem('swr_initialData'); setGasUrl(''); setIsSettingsOpen(false); } }} className="mt-2 w-full py-2 text-sm text-red-500 hover:bg-red-50 rounded-lg border border-red-200 transition-colors">接続解除（リセット）</button>
                 </div>
+                <p className="text-xs text-gray-400 mb-3">変更は自動保存されます</p>
                 <div className="flex justify-end gap-3">
                   <button onClick={() => setIsSettingsOpen(false)} className="px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 rounded-lg">閉じる</button>
                   <button onClick={handleSaveSettings} className="px-4 py-2 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-md">保存</button>

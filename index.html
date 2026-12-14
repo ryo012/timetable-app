@@ -576,6 +576,7 @@
       const [loading, setLoading] = useState(true);
       const [saving, setSaving] = useState(false);
       const [notification, setNotification] = useState(null);
+      const [saveError, setSaveError] = useState(null); // { message, retry }
       const [confirmModal, setConfirmModal] = useState({ isOpen: false, message: '', onConfirm: null });
       const [applyModalOpen, setApplyModalOpen] = useState(false);
 
@@ -615,9 +616,12 @@
           // ★ GASへのPOSTは302リダイレクト時にGETに変換されbodyが失われるため
           //   GET + payload URLパラメータ方式で送信する
           const payload = encodeURIComponent(JSON.stringify(buildFetchBody(funcName, args)));
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 30000);
           fetch(`${GAS_URL}?payload=${payload}`, {
             method: 'GET',
             redirect: 'follow',
+            signal: controller.signal,
           })
             .then(res => {
               if (!res.ok) throw new Error(`HTTP error: ${res.status}`);
@@ -633,8 +637,9 @@
             })
             .catch(err => {
               console.error('[Fetch Error]', err);
-              if (onFailure) onFailure(err);
-            });
+              if (onFailure) onFailure(err.name === 'AbortError' ? new Error('通信がタイムアウトしました') : err);
+            })
+            .finally(() => clearTimeout(timeoutId));
           return;
         }
 
@@ -809,6 +814,12 @@
 
       const showNotification = (msg) => { setNotification(msg); setTimeout(() => setNotification(null), 3000); };
 
+      // 保存失敗時に「保存中」で固まらず、失敗表示＋再試行できるようにする
+      const handleSaveFailure = (label, retryFn) => (err) => {
+        setSaving(false);
+        setSaveError({ message: `${label}の保存に失敗しました（${err && err.message ? err.message : '通信エラー'}）。内容は画面に残っています。`, retry: retryFn });
+      };
+
       const handleSaveSettings = () => {
         const val = document.getElementById('settings-start-date').value;
         const grade = document.getElementById('settings-grade').value;
@@ -818,9 +829,10 @@
         setAssignedGrade(grade);
         setCalendarId(calId);
         runGAS('saveSettings', [{ startDate: val, assignedGrade: grade, calendarId: calId }], () => {
+          setSaveError(null);
           showNotification("設定を保存しました");
           setIsSettingsOpen(false);
-        });
+        }, handleSaveFailure("設定", handleSaveSettings));
       };
 
       const handleChange = (day, index, field, value) => {
@@ -858,10 +870,10 @@
         setSaving(true);
         const key = fixedTab === 'A' ? 'masterA' : 'masterB';
         const data = fixedTab === 'A' ? masterDataA : masterDataB;
-        runGAS('saveData', [key, data], () => { setSaving(false); showNotification(`固定【パターン${fixedTab}】を保存しました`); });
+        runGAS('saveData', [key, data], () => { setSaving(false); setSaveError(null); showNotification(`固定【パターン${fixedTab}】を保存しました`); }, handleSaveFailure(`固定【パターン${fixedTab}】`, saveMaster));
       };
 
-      const saveCurrentWeek = () => { const weekId = getWeekId(currentDate, schoolStartDate); setSaving(true); runGAS('saveData', [weekId, weeklyData], () => { setSaving(false); showNotification("週の予定を保存しました"); }); };
+      const saveCurrentWeek = () => { const weekId = getWeekId(currentDate, schoolStartDate); setSaving(true); runGAS('saveData', [weekId, weeklyData], () => { setSaving(false); setSaveError(null); showNotification("週の予定を保存しました"); }, handleSaveFailure("週の予定", saveCurrentWeek)); };
       const changeWeek = (offset) => { const newDate = new Date(currentDate); newDate.setDate(newDate.getDate() + (offset * 7)); setCurrentDate(newDate); };
 
       const applyMaster = (type) => {
@@ -878,7 +890,7 @@
         setWeeklyData(newWeeklyData);
         saveToHistory(newWeeklyData);
         setSaving(true);
-        runGAS('saveData', [weekId, newWeeklyData], () => { setSaving(false); setApplyModalOpen(false); showNotification(`固定【パターン${type}】を反映しました`); });
+        runGAS('saveData', [weekId, newWeeklyData], () => { setSaving(false); setSaveError(null); setApplyModalOpen(false); showNotification(`固定【パターン${type}】を反映しました`); }, (err) => { setApplyModalOpen(false); handleSaveFailure(`固定【パターン${type}】の反映`, () => applyMaster(type))(err); });
       };
 
       const clearWeek = () => {
@@ -890,7 +902,7 @@
             setWeeklyData(empty);
             saveToHistory(empty);
             setSaving(true);
-            runGAS('saveData', [weekId, empty], () => { setSaving(false); showNotification("クリアしました"); });
+            runGAS('saveData', [weekId, empty], () => { setSaving(false); setSaveError(null); showNotification("クリアしました"); }, handleSaveFailure("クリア", saveCurrentWeek));
           }
         });
       };
@@ -1099,6 +1111,13 @@
             </div>
           </main>
 
+          {saveError && (
+            <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-red-600 text-white px-4 py-3 rounded-lg shadow-xl flex items-center gap-3 z-50 max-w-[92vw]">
+              <span className="font-bold text-sm">{saveError.message}</span>
+              <button onClick={() => { const r = saveError.retry; setSaveError(null); if (r) r(); }} disabled={saving} className="shrink-0 px-3 py-1.5 text-xs font-bold bg-white text-red-600 rounded-lg hover:bg-red-50 disabled:opacity-50">再試行</button>
+              <button onClick={() => setSaveError(null)} className="shrink-0 px-2 py-1.5 text-xs font-bold bg-red-700 rounded-lg hover:bg-red-800">閉じる</button>
+            </div>
+          )}
           {notification && <div className="fixed bottom-6 right-6 bg-gray-900 text-white px-4 py-3 rounded-lg shadow-xl flex items-center gap-3 z-50 toast"><Icons.CheckCircle2 /><span className="font-medium text-sm">{notification}</span></div>}
 
           {confirmModal.isOpen && (

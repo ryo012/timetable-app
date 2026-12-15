@@ -4,12 +4,16 @@
 //  GitHub Pages パス: /timetable-app/sw.js
 // ============================================================
 
-const CACHE_NAME = 'timetable-v3';
+const CACHE_NAME = 'timetable-v4';
 
 // キャッシュするアプリシェルのリソース
 const APP_SHELL = [
   '/timetable-app/',
   '/timetable-app/index.html',
+  '/timetable-app/manifest.json',
+  '/timetable-app/icon-192.png',
+  '/timetable-app/icon-512.png',
+  '/timetable-app/apple-touch-icon.png',
 ];
 
 // CDNリソース（外部URL）

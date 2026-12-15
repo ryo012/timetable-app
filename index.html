@@ -3,6 +3,7 @@
 
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>時間割マネージャー</title>
   <!-- PWA（iPhoneホーム画面追加対応） -->
   <link rel="manifest" href="/timetable-app/manifest.json">
@@ -280,6 +281,21 @@
     .print-header-area {
       display: none;
     }
+
+    /* --- スマホ表示（見る・編集に絞る） --- */
+    .mobile-view { display: none; }
+    @media (max-width: 640px) {
+      #root { zoom: 1; }
+      .hide-on-mobile { display: none !important; }
+      .desktop-only { display: none !important; }
+      .mobile-view { display: block; }
+      /* iOSの入力時自動ズーム防止＋読みやすさ */
+      input, textarea, select { font-size: 16px !important; }
+      button { min-height: 44px; }
+      header .max-w-7xl { padding-left: 8px; padding-right: 8px; }
+      main { padding-left: 8px !important; padding-right: 8px !important; }
+    }
+    @media print { .mobile-view { display: none !important; } }
   </style>
 </head>
 
@@ -637,7 +653,8 @@
       const [showTotalModal, setShowTotalModal] = useState(false);
       
       const [showExtraDay, setShowExtraDay] = useState(false);
-      const [boardDay, setBoardDay] = useState(null); // 子ども用ボード表示中の曜日
+      const [boardDay, setBoardDay] = useState(null);
+      const [mobileDay, setMobileDay] = useState(() => { const g = new Date().getDay(); return DAYS[g >= 1 && g <= 5 ? g - 1 : 0]; }); // 子ども用ボード表示中の曜日
       const [boardPrintAll, setBoardPrintAll] = useState(false);
       const displayDays = showExtraDay ? [...DAYS, '特'] : DAYS;
 
@@ -1204,7 +1221,7 @@
                   <button onClick={() => setActiveTab('weekly')} className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${activeTab === 'weekly' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500'}`}>週の予定</button>
                   <button onClick={() => setActiveTab('master')} className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${activeTab === 'master' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500'}`}>固定時間割</button>
                 </nav>
-                <span className={`hidden sm:inline text-xs font-medium ${saveStatus.state === 'error' ? 'text-red-600' : saveStatus.state === 'saved' ? 'text-green-600' : 'text-gray-400'}`}>
+                <span className={`text-[11px] sm:text-xs font-medium whitespace-nowrap ${saveStatus.state === 'error' ? 'text-red-600' : saveStatus.state === 'saved' ? 'text-green-600' : 'text-gray-400'}`}>
                   {saveStatus.state === 'saving' ? '保存中…' : saveStatus.state === 'dirty' ? '未保存の変更' : saveStatus.state === 'saved' ? `保存済み ${saveStatus.time}` : saveStatus.state === 'error' ? '保存に失敗' : ''}
                 </span>
                 <button onClick={() => setIsSettingsOpen(true)} className="p-2 text-gray-500 hover:bg-gray-100 rounded-full transition-colors"><Icons.Settings /></button>
@@ -1222,7 +1239,52 @@
               </div>
             )}
 
-            <div className="print-container overflow-x-auto bg-white rounded-xl shadow-sm border border-gray-200 relative">
+
+            {/* スマホ用：曜日タブ＋縦並び（見る・編集用） */}
+            <div className="mobile-view no-print">
+              <div className="flex gap-1 mb-3">
+                {displayDays.map((day, i) => (
+                  <button key={`m-tab-${day}`} onClick={() => setMobileDay(day)} className={`flex-1 py-2 rounded-lg text-base font-bold border ${mobileDay === day ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-200'}`}>
+                    {day}{weekDates[i] ? <span className={`block text-[11px] font-normal ${mobileDay === day ? 'text-blue-100' : 'text-gray-400'}`}>{weekDates[i].date}</span> : <span className="block text-[11px] font-normal">行事枠</span>}
+                  </button>
+                ))}
+              </div>
+              <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-3">
+                <textarea value={currentSchedule[mobileDay]?.memo || ''} readOnly={activeTab === 'master'} onChange={(e) => activeTab === 'master' ? null : handleWeeklyMemoChange(mobileDay, e.target.value)} rows={2} className={`w-full p-3 border rounded-lg resize-none outline-none focus:ring-2 focus:ring-blue-400 mb-3 ${activeTab === 'master' ? 'bg-gray-100' : 'bg-amber-50'}`} placeholder={activeTab === 'master' ? "固定メモ無効" : "メモ..."} />
+                <div className="flex flex-col gap-2">
+                  {SCHEDULE_ROWS.map((row) => {
+                    if (row.type === 'class') {
+                      const time = getTimeForCell(mobileDay, row.id, row.variableTime, row.time);
+                      return (
+                        <div key={`m-${row.id}`} className="flex gap-2 items-stretch">
+                          <div className="w-14 shrink-0 flex flex-col items-center justify-center bg-gray-50 rounded-lg text-gray-500 py-2">
+                            <span className="text-xl font-bold text-gray-700">{row.label}</span>
+                            {time && <span className="text-[10px] leading-tight text-center">{time}</span>}
+                          </div>
+                          <div className="flex-1 h-24"><TimetableCell day={mobileDay} periodIndex={row.dataIndex} data={currentSchedule[mobileDay]?.classes[row.dataIndex]} onChange={(d, idx, f, v) => handleChange(d, idx, f, v)} /></div>
+                        </div>
+                      );
+                    }
+                    const isActive = currentSchedule[mobileDay]?.breaks ? currentSchedule[mobileDay].breaks[row.id] !== false : true;
+                    return (
+                      <button key={`m-${row.id}`} onClick={() => handleChange(mobileDay, 'break', row.id, null)} className={`w-full py-2 rounded-lg border text-sm font-medium ${isActive ? 'bg-blue-50 text-blue-600 border-slate-200' : 'diagonal-stripe border-slate-200'}`}>{isActive ? row.label : ''}</button>
+                    );
+                  })}
+                </div>
+                {activeTab === 'weekly' && (
+                  <div className="mt-4 flex flex-col gap-3">
+                    <label className="text-sm font-bold text-gray-600">宿題（1行に1つ）
+                      <textarea value={currentSchedule[mobileDay]?.homework || ''} onChange={(e) => handleChange(mobileDay, 'homework', null, e.target.value)} rows={3} className="mt-1 w-full p-3 border rounded-lg resize-none outline-none focus:ring-2 focus:ring-blue-400 bg-white font-normal" placeholder="宿題（1行に1つ）" />
+                    </label>
+                    <label className="text-sm font-bold text-gray-600">持ちもの（1行に1つ）
+                      <textarea value={currentSchedule[mobileDay]?.mochimono || ''} onChange={(e) => handleChange(mobileDay, 'mochimono', null, e.target.value)} rows={3} className="mt-1 w-full p-3 border rounded-lg resize-none outline-none focus:ring-2 focus:ring-blue-400 bg-white font-normal" placeholder="持ちもの（1行に1つ）" />
+                    </label>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="desktop-only print-container overflow-x-auto bg-white rounded-xl shadow-sm border border-gray-200 relative">
               <div className="absolute right-0 top-0 mt-2 mr-2 no-print z-10">
                 <button onClick={() => setShowExtraDay(!showExtraDay)} className="w-6 h-6 flex items-center justify-center font-bold text-gray-400 bg-gray-100 hover:bg-gray-200 rounded-full transition-colors text-xs opacity-50 hover:opacity-100">
                   {showExtraDay ? '−' : '＋'}
@@ -1265,7 +1327,7 @@
             </div>
 
             {activeTab === 'weekly' && (
-              <div className="mt-4 bg-white rounded-xl shadow-sm border border-gray-200 p-4 no-print overflow-x-auto">
+              <div className="desktop-only mt-4 bg-white rounded-xl shadow-sm border border-gray-200 p-4 no-print overflow-x-auto">
                 <div className="min-w-[800px]">
                   <div className={`grid ${showExtraDay ? 'grid-cols-[2.5rem_repeat(6,1fr)]' : 'grid-cols-[2.5rem_repeat(5,1fr)]'} gap-2`}>
                     <div></div>
@@ -1309,15 +1371,15 @@
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-2 justify-center">
-                      <button onClick={handleImportFromCalendar} disabled={saving} className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-gray-600 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg shadow-sm" title="Googleカレンダーから予定を取り込む">
+                      <button onClick={handleImportFromCalendar} disabled={saving} className="hide-on-mobile flex items-center gap-2 px-3 py-2 text-xs font-bold text-gray-600 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg shadow-sm" title="Googleカレンダーから予定を取り込む">
                         <Icons.Download /> <span className="hidden sm:inline">カレンダー取込</span>
                       </button>
                       <button onClick={handleCalculateTotal} disabled={isCalculating} className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-gray-600 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg shadow-sm">
                         {isCalculating ? <div className="spinner w-3 h-3"></div> : <Icons.Calculator />}
                         <span className="hidden sm:inline">累計確認</span>
                       </button>
-                      <button onClick={handlePrint} className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-gray-600 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg shadow-sm"><Icons.Printer /> <span className="hidden sm:inline">PDF/印刷</span></button>
-                      <button onClick={() => { const t = new Date(); const idx = Math.min(4, Math.max(0, t.getDay())); setBoardDay(DAYS[idx === 0 ? 0 : idx - 1] || '月'); }} className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-gray-600 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg shadow-sm" title="子ども用予定ボード（A4横・縦書き）を表示・印刷"><Icons.Printer /> <span className="hidden sm:inline">子ども用ボード</span></button>
+                      <button onClick={handlePrint} className="hide-on-mobile flex items-center gap-2 px-3 py-2 text-xs font-bold text-gray-600 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg shadow-sm"><Icons.Printer /> <span className="hidden sm:inline">PDF/印刷</span></button>
+                      <button onClick={() => { const t = new Date(); const idx = Math.min(4, Math.max(0, t.getDay())); setBoardDay(DAYS[idx === 0 ? 0 : idx - 1] || '月'); }} className="hide-on-mobile flex items-center gap-2 px-3 py-2 text-xs font-bold text-gray-600 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg shadow-sm" title="子ども用予定ボード（A4横・縦書き）を表示・印刷"><Icons.Printer /> <span className="hidden sm:inline">子ども用ボード</span></button>
                       <div className="flex items-center gap-2 flex-grow max-w-sm">
                         <button onClick={undo} disabled={historyIndex <= 0} className="p-3 bg-gray-100 text-gray-600 rounded-lg disabled:opacity-30 active:bg-gray-200 transition-colors"><Icons.Undo /></button>
                         <button onClick={saveCurrentWeek} disabled={saving} className="flex-1 flex items-center justify-center gap-2 px-4 py-3 text-sm font-bold text-white bg-green-600 hover:bg-green-700 rounded-lg shadow-md transition-all disabled:opacity-50"><Icons.Save /> {saving ? '保存中' : '保存'}</button>

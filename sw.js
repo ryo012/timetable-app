@@ -4,7 +4,7 @@
 //  GitHub Pages パス: /timetable-app/sw.js
 // ============================================================
 
-const CACHE_NAME = 'timetable-v4';
+const CACHE_NAME = 'timetable-v5';
 
 // キャッシュするアプリシェルのリソース
 const APP_SHELL = [
@@ -22,6 +22,7 @@ const CDN_RESOURCES = [
   'https://unpkg.com/react-dom@18/umd/react-dom.production.min.js',
   'https://unpkg.com/@babel/standalone/babel.min.js',
   'https://cdn.tailwindcss.com',
+  'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js',
 ];
 
 // インストール時にアプリシェルをキャッシュ

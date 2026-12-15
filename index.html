@@ -689,6 +689,7 @@
       const [boardDay, setBoardDay] = useState(null);
       const [mobileDay, setMobileDay] = useState(() => { const g = new Date().getDay(); return DAYS[g >= 1 && g <= 5 ? g - 1 : 0]; }); // 子ども用ボード表示中の曜日
       const [boardPrintAll, setBoardPrintAll] = useState(false);
+      const [mobileViewMode, setMobileViewMode] = useState('week'); // スマホ表示: 'week'=1週間一目 / 'day'=1日詳細
       const displayDays = showExtraDay ? [...DAYS, '特'] : DAYS;
 
       const scrollRef = useRef(null);
@@ -1241,6 +1242,8 @@
       const weekDates = getWeekDates(weekLabelData.monday);
       const weekNo = getSchoolWeekNumber(currentDate, schoolStartDate);
       const schoolWeeks = getSchoolYearWeeks(schoolStartDate);
+      const todayDateStr = `${new Date().getMonth() + 1}/${new Date().getDate()}`;
+      const isCurrentWeek = weekNo === getSchoolWeekNumber(new Date(), schoolStartDate);
 
       if (loading || !masterDataA || !masterDataB || !weeklyData) return <div className="h-screen w-full flex items-center justify-center text-gray-500 gap-2 bg-gray-50"><div className="spinner"></div>読み込み中...</div>;
 
@@ -1273,8 +1276,49 @@
             )}
 
 
-            {/* スマホ用：曜日タブ＋縦並び（見る・編集用） */}
+            {/* スマホ用：1週間一目／1日詳細の切替（見る・編集用） */}
             <div className="mobile-view no-print">
+              <div className="flex bg-gray-100 p-1 rounded-lg border border-gray-200 mb-3">
+                <button onClick={() => setMobileViewMode('week')} className={`flex-1 py-1.5 rounded-md text-sm font-bold transition-all ${mobileViewMode === 'week' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500'}`}>1週間</button>
+                <button onClick={() => setMobileViewMode('day')} className={`flex-1 py-1.5 rounded-md text-sm font-bold transition-all ${mobileViewMode === 'day' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500'}`}>1日</button>
+              </div>
+              {mobileViewMode === 'week' ? (
+                <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-2">
+                  <div className="grid gap-1" style={{ gridTemplateColumns: `1.4rem repeat(${displayDays.length}, minmax(0, 1fr))` }}>
+                    <div></div>
+                    {displayDays.map((day, i) => {
+                      const isToday = activeTab === 'weekly' && isCurrentWeek && weekDates[i] && weekDates[i].date === todayDateStr;
+                      const hasNote = !!(currentSchedule[day]?.memo || currentSchedule[day]?.homework || currentSchedule[day]?.mochimono);
+                      return (
+                        <button key={`mw-head-${day}`} onClick={() => { setMobileDay(day); setMobileViewMode('day'); }} className={`py-1 rounded-lg font-bold leading-tight ${isToday ? 'bg-blue-600 text-white' : 'bg-gray-50 text-gray-700'}`}>
+                          <span className="block text-sm">{day}{hasNote && <span className={`ml-0.5 text-[9px] align-top ${isToday ? 'text-blue-200' : 'text-amber-500'}`}>●</span>}</span>
+                          <span className={`block text-[10px] font-normal ${isToday ? 'text-blue-100' : 'text-gray-400'}`}>{weekDates[i] ? weekDates[i].date : '行事枠'}</span>
+                        </button>
+                      );
+                    })}
+                    {[0, 1, 2, 3, 4, 5].map((periodIndex) => (
+                      <React.Fragment key={`mw-row-${periodIndex}`}>
+                        {periodIndex === 4 && <div className="col-span-full h-4 flex items-center justify-center text-[10px] text-gray-400 bg-amber-50 rounded">給食・昼休み</div>}
+                        <div className="flex items-center justify-center text-xs font-bold text-gray-400">{periodIndex + 1}</div>
+                        {displayDays.map((day, i) => {
+                          const cell = currentSchedule[day]?.classes?.[periodIndex] || {};
+                          const subject = (cell.subject || '').trim();
+                          const detail = (cell.detail || '').replace(/[（(]\s*0[．.]5\s*[）)]\s*$/, '').trim();
+                          const isToday = activeTab === 'weekly' && isCurrentWeek && weekDates[i] && weekDates[i].date === todayDateStr;
+                          return (
+                            <button key={`mw-${day}-${periodIndex}`} onClick={() => { setMobileDay(day); setMobileViewMode('day'); }} className={`h-14 px-0.5 py-1 rounded-md border flex flex-col items-center justify-center overflow-hidden ${subject && subject !== 'なし' ? getSubjectStyle(subject) : 'bg-gray-50 border-gray-100'} ${isToday ? 'ring-2 ring-blue-400 ring-inset' : ''}`}>
+                              {subject && subject !== 'なし' && <span className="text-xs font-bold leading-tight break-all">{subject}</span>}
+                              {detail && <span className="w-full text-[9px] leading-tight truncate opacity-80">{detail}</span>}
+                            </button>
+                          );
+                        })}
+                      </React.Fragment>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-center text-[11px] text-gray-400">コマをタップすると、その日の詳細・編集へ移ります</p>
+                </div>
+              ) : (
+              <React.Fragment>
               <div className="flex gap-1 mb-3">
                 {displayDays.map((day, i) => (
                   <button key={`m-tab-${day}`} onClick={() => setMobileDay(day)} className={`flex-1 py-2 rounded-lg text-base font-bold border ${mobileDay === day ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-200'}`}>
@@ -1315,6 +1359,8 @@
                   </div>
                 )}
               </div>
+              </React.Fragment>
+              )}
             </div>
 
             <div className="desktop-only print-container overflow-x-auto bg-white rounded-xl shadow-sm border border-gray-200 relative">

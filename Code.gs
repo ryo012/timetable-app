@@ -46,8 +46,6 @@ function handleApiRequest(params) {
       result = getYearlyData(params.prefix);
     } else if (action === 'saveSettings') {
       result = saveSettings(params.settings);
-    } else if (action === 'getCalendarEventsForWeek') {
-      result = getCalendarEventsForWeek(params.calendarId, params.monday);
     } else {
       result = { error: 'Unknown action: ' + action };
     }
@@ -142,49 +140,6 @@ function saveSettings(settings) {
 
 function loadSettings() {
   return loadData('settings');
-}
-
-// --- カレンダーから予定を取得 ---
-function getCalendarEventsForWeek(calendarId, mondayDateStr) {
-  const DAYS = ['月', '火', '水', '木', '金'];
-  let cal;
-
-  try {
-    if (calendarId && calendarId.trim() !== '') {
-      cal = CalendarApp.getCalendarById(calendarId);
-    } else {
-      cal = CalendarApp.getDefaultCalendar();
-    }
-  } catch (e) {
-    return { error: 'カレンダーが見つかりません。IDを確認してください。' };
-  }
-
-  if (!cal) return { error: 'カレンダーの取得に失敗しました。' };
-
-  const result = {};
-  const startDate = new Date(mondayDateStr);
-  startDate.setHours(0, 0, 0, 0);
-
-  for (let i = 0; i < 5; i++) {
-    const currentDate = new Date(startDate);
-    currentDate.setDate(startDate.getDate() + i);
-
-    const events = cal.getEventsForDay(currentDate);
-    const eventTexts = events.map(evt => {
-      let timeStr = '';
-      if (evt.isAllDayEvent()) {
-        timeStr = '終日';
-      } else {
-        const start = evt.getStartTime();
-        timeStr = Utilities.formatDate(start, Session.getScriptTimeZone(), 'HH:mm');
-      }
-      return `${timeStr} ${evt.getTitle()}`;
-    });
-
-    result[DAYS[i]] = eventTexts;
-  }
-
-  return { success: true, data: result };
 }
 
 // --- ヘルパー関数 ---

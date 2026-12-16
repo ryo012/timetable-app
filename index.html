@@ -298,6 +298,27 @@
       main { padding-left: 8px !important; padding-right: 8px !important; }
     }
     @media print { .mobile-view { display: none !important; } }
+    /* --- iPhone（スマホ幅）ダークモード --- */
+    @media (max-width: 640px) {
+      body { background-color: #111827 !important; color: #f3f4f6 !important; }
+      .bg-white { background-color: #1f2937 !important; }
+      .bg-gray-50 { background-color: #111827 !important; }
+      .bg-gray-100 { background-color: #374151 !important; }
+      .bg-gray-200 { background-color: #4b5563 !important; }
+      .text-gray-900, .text-gray-800, .text-gray-700 { color: #f3f4f6 !important; }
+      .text-gray-600, .text-gray-500 { color: #d1d5db !important; }
+      .text-gray-400 { color: #9ca3af !important; }
+      .border-gray-100, .border-gray-200, .border-gray-300 { border-color: #374151 !important; }
+      input, textarea, select { background-color: #1f2937 !important; color: #f3f4f6 !important; }
+      ::placeholder { color: rgba(255,255,255,0.35) !important; }
+      .diagonal-stripe { background-image: linear-gradient(45deg, #1f2937 25%, #374151 25%, #374151 50%, #1f2937 50%, #1f2937 75%, #374151 75%, #374151 100%); color: #6b7280; }
+      .spinner { border-color: #374151; border-top-color: #60a5fa; }
+      ::-webkit-scrollbar-thumb { background: #4b5563; }
+    }
+    @media print {
+      body { background-color: white !important; color: #111827 !important; }
+    }
+
   </style>
 </head>
 

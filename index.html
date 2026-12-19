@@ -319,6 +319,75 @@
       body { background-color: white !important; color: #111827 !important; }
     }
 
+    /* --- Apple風デザイン（apple-designスキル適用） --- */
+    :root {
+      --spring: cubic-bezier(0.32, 0.72, 0, 1);
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Zen Maru Gothic", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+    h1, h2, h3 { letter-spacing: -0.01em; }
+    /* 押した瞬間の反応（ポインタダウンで即フィードバック） */
+    button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+    button:active { transform: scale(0.97); transition: transform 100ms ease-out; }
+    /* 半透明マテリアル：ヘッダーはコンテンツの上を浮く層に */
+    header.no-print {
+      background-color: rgba(255,255,255,0.72) !important;
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      backdrop-filter: blur(20px) saturate(180%);
+      border-bottom: 1px solid rgba(0,0,0,0.06) !important;
+      box-shadow: none !important;
+    }
+    /* カードの奥行き：柔らかい影と大きめの角丸 */
+    .shadow-sm { box-shadow: 0 1px 2px rgba(0,0,0,0.04), 0 8px 24px rgba(0,0,0,0.05) !important; }
+    .rounded-xl { border-radius: 16px !important; }
+    .rounded-lg { border-radius: 12px !important; }
+    /* モーダル：素材が現れるように、ぼかし＋スケールで登場 */
+    .modal-overlay { animation: overlay-in 240ms ease-out; }
+    .modal-overlay > div { animation: sheet-in 380ms var(--spring); transform-origin: center; }
+    @keyframes overlay-in { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes sheet-in {
+      from { opacity: 0; transform: scale(0.96) translateY(10px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    /* トースト：下からスプリングで */
+    .toast { animation: toast-in 420ms var(--spring); }
+    @keyframes toast-in {
+      from { opacity: 0; transform: translateY(16px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    /* セグメントコントロール風タブの切り替えを滑らかに */
+    nav button, .snap-x button { transition: background-color 200ms ease, color 200ms ease, transform 100ms ease-out; }
+    /* 入力フォーカスの柔らかいリング */
+    input:focus, textarea:focus, select:focus {
+      outline: none;
+      box-shadow: 0 0 0 4px rgba(37,99,235,0.15);
+      transition: box-shadow 180ms ease;
+    }
+    /* 動きを減らす設定ではフェードのみ */
+    @media (prefers-reduced-motion: reduce) {
+      .modal-overlay, .modal-overlay > div, .toast { animation: overlay-in 160ms ease; }
+      button:active { transform: none; }
+    }
+    @media (prefers-reduced-transparency: reduce) {
+      header.no-print { background-color: #ffffff !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+    }
+    /* スマホ幅（ダーク）でもヘッダーは半透明マテリアルに */
+    @media (max-width: 640px) {
+      header.no-print {
+        background-color: rgba(17,24,39,0.72) !important;
+        border-bottom: 1px solid rgba(255,255,255,0.08) !important;
+      }
+      input:focus, textarea:focus, select:focus { box-shadow: 0 0 0 4px rgba(96,165,250,0.25); }
+    }
+    @media print {
+      header.no-print { -webkit-backdrop-filter: none; backdrop-filter: none; }
+      .modal-overlay, .modal-overlay > div, .toast { animation: none !important; }
+      .shadow-sm { box-shadow: none !important; }
+    }
+
   </style>
 </head>
 

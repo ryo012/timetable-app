@@ -537,11 +537,17 @@
         d.setDate(baseMonday.getDate() + i);
         dates.push({
           date: `${d.getMonth() + 1}/${d.getDate()}`,
+          iso: `${d.getFullYear()}-${('00' + (d.getMonth() + 1)).slice(-2)}-${('00' + d.getDate()).slice(-2)}`,
           day: DAYS[i]
         });
       }
       return dates;
     };
+
+    // ★ 冬季休業の表示専用判定（2026/12/28-2027/1/1、2027/1/4-1/7。1/8は授業あり）
+    // データには書き込まないため、時数カウントには影響しない
+    const WINTER_BREAK_LABEL = '冬季休業！';
+    const isWinterBreakDate = (iso) => !!iso && ((iso >= '2026-12-28' && iso <= '2027-01-01') || (iso >= '2027-01-04' && iso <= '2027-01-07'));
 
     const getSubjectStyle = (subject) => {
       if (!subject) return 'bg-white border-gray-200';
@@ -616,8 +622,15 @@
       return weeks;
     };
 
-    const TimetableCell = ({ day, periodIndex, data, onChange, readOnly }) => {
+    const TimetableCell = ({ day, periodIndex, data, onChange, readOnly, winterChar }) => {
       const cellData = data || { subject: '', detail: '' };
+      if (winterChar !== undefined) {
+        return (
+          <div className="relative h-full w-full flex items-center justify-center rounded-md border overflow-hidden bg-sky-100 text-sky-900 border-sky-300">
+            <span className="text-5xl md:text-6xl font-black leading-none">{winterChar}</span>
+          </div>
+        );
+      }
       return (
         <div className={`relative group h-full w-full flex flex-col rounded-md border overflow-hidden transition-colors ${getSubjectStyle(cellData.subject)}`}>
           <input type="text" value={cellData.subject} onChange={(e) => onChange(day, periodIndex, 'subject', e.target.value)} readOnly={readOnly} placeholder="" className="w-full h-[65%] p-0 text-center text-xl md:text-2xl font-bold bg-transparent border-b border-black/5 outline-none placeholder-black/10 focus:bg-white/20 tracking-wider" />
@@ -1281,6 +1294,8 @@
       const schoolWeeks = getSchoolYearWeeks(schoolStartDate);
       const todayDateStr = `${new Date().getMonth() + 1}/${new Date().getDate()}`;
       const isCurrentWeek = weekNo === getSchoolWeekNumber(new Date(), schoolStartDate);
+      const winterByDay = {};
+      DAYS.forEach((day, i) => { winterByDay[day] = activeTab === 'weekly' && isWinterBreakDate(weekDates[i] && weekDates[i].iso); });
 
       if (loading || !masterDataA || !masterDataB || !weeklyData) return <div className="h-screen w-full flex items-center justify-center text-gray-500 gap-2 bg-gray-50"><div className="spinner"></div>読み込み中...</div>;
 
@@ -1342,10 +1357,10 @@
                           const subject = (cell.subject || '').trim();
                           const detail = (cell.detail || '').replace(/[（(]\s*0[．.]5\s*[）)]\s*$/, '').trim();
                           const isToday = activeTab === 'weekly' && isCurrentWeek && weekDates[i] && weekDates[i].date === todayDateStr;
+                          const isWinter = !!winterByDay[day];
                           return (
-                            <button key={`mw-${day}-${periodIndex}`} onClick={() => { setMobileDay(day); setMobileViewMode('day'); }} className={`h-14 px-0.5 py-1 rounded-md border flex flex-col items-center justify-center overflow-hidden ${subject && subject !== 'なし' ? getSubjectStyle(subject) : 'bg-gray-50 border-gray-100'} ${isToday ? 'ring-2 ring-blue-400 ring-inset' : ''}`}>
-                              {subject && subject !== 'なし' && <span className="text-xs font-bold leading-tight break-all">{subject}</span>}
-                              {detail && <span className="w-full text-[9px] leading-tight truncate opacity-80">{detail}</span>}
+                            <button key={`mw-${day}-${periodIndex}`} onClick={() => { setMobileDay(day); setMobileViewMode('day'); }} className={`h-14 px-0.5 py-1 rounded-md border flex flex-col items-center justify-center overflow-hidden ${isWinter ? 'bg-sky-100 text-sky-900 border-sky-300' : subject && subject !== 'なし' ? getSubjectStyle(subject) : 'bg-gray-50 border-gray-100'} ${isToday ? 'ring-2 ring-blue-400 ring-inset' : ''}`}>
+                              {isWinter ? <span className="text-2xl font-black leading-none">{WINTER_BREAK_LABEL[periodIndex] || ''}</span> : (<React.Fragment>{subject && subject !== 'なし' && <span className="text-xs font-bold leading-tight break-all">{subject}</span>}{detail && <span className="w-full text-[9px] leading-tight truncate opacity-80">{detail}</span>}</React.Fragment>)}
                             </button>
                           );
                         })}
@@ -1375,7 +1390,7 @@
                             <span className="text-xl font-bold text-gray-700">{row.label}</span>
                             {time && <span className="text-[10px] leading-tight text-center">{time}</span>}
                           </div>
-                          <div className="flex-1 h-24"><TimetableCell day={mobileDay} periodIndex={row.dataIndex} data={currentSchedule[mobileDay]?.classes[row.dataIndex]} onChange={(d, idx, f, v) => handleChange(d, idx, f, v)} /></div>
+                          <div className="flex-1 h-24"><TimetableCell day={mobileDay} periodIndex={row.dataIndex} data={currentSchedule[mobileDay]?.classes[row.dataIndex]} onChange={(d, idx, f, v) => handleChange(d, idx, f, v)} winterChar={winterByDay[mobileDay] ? (WINTER_BREAK_LABEL[row.dataIndex] || '') : undefined} /></div>
                         </div>
                       );
                     }
@@ -1430,7 +1445,7 @@
                       <div className={`${row.height || 'h-24 md:h-28'} print-cell-h flex flex-col items-center justify-center bg-gray-50 rounded-lg text-gray-500 ${row.type === 'class' ? 'print-class-cell' : 'print-break-cell'} print-time-col`}><span className="text-sm font-bold text-gray-700">{row.label}</span></div>
                       {displayDays.map(day => {
                         if (row.type === 'class') {
-                          return <div key={`${day}-${row.id}`} className={`${row.height || 'h-24 md:h-28'} print-cell-h relative flex flex-col ${row.type === 'class' ? 'print-class-cell' : 'print-break-cell'}`}><TimetableCell day={day} periodIndex={row.dataIndex} data={currentSchedule[day]?.classes[row.dataIndex]} onChange={(d, idx, f, v) => handleChange(d, idx, f, v)} /></div>;
+                          return <div key={`${day}-${row.id}`} className={`${row.height || 'h-24 md:h-28'} print-cell-h relative flex flex-col ${row.type === 'class' ? 'print-class-cell' : 'print-break-cell'}`}><TimetableCell day={day} periodIndex={row.dataIndex} data={currentSchedule[day]?.classes[row.dataIndex]} onChange={(d, idx, f, v) => handleChange(d, idx, f, v)} winterChar={winterByDay[day] ? (WINTER_BREAK_LABEL[row.dataIndex] || '') : undefined} /></div>;
                         } else {
                           const isActive = currentSchedule[day]?.breaks ? currentSchedule[day].breaks[row.id] !== false : true;
                           return <div key={`${day}-${row.id}`} onClick={() => handleChange(day, 'break', row.id, null)} className={`relative flex items-center justify-center h-full rounded-lg border border-slate-200 text-[10px] font-medium text-slate-500 print-break-cell cursor-pointer transition-colors hover:opacity-80 ${isActive ? 'bg-blue-50 text-blue-600' : 'diagonal-stripe print-diagonal'}`}>{isActive ? row.label : ''}</div>;

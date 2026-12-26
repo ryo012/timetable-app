@@ -544,10 +544,25 @@
       return dates;
     };
 
-    // ★ 冬季休業の表示専用判定（2026/12/28-2027/1/1、2027/1/4-1/7。1/8は授業あり）
+    // ★ 冬季休業・国民の祝日の表示専用判定
     // データには書き込まないため、時数カウントには影響しない
+    // 祝日は内閣府「国民の祝日について」の2026年・2027年一覧による（振替休日・国民の休日を含む）
     const WINTER_BREAK_LABEL = '冬季休業！';
     const isWinterBreakDate = (iso) => !!iso && ((iso >= '2026-12-28' && iso <= '2027-01-01') || (iso >= '2027-01-04' && iso <= '2027-01-07'));
+    const HOLIDAY_LABELS = {
+      '2026-01-01': '元日', '2026-01-12': '成人の日', '2026-02-11': '建国記念の日', '2026-02-23': '天皇誕生日',
+      '2026-03-20': '春分の日', '2026-04-29': '昭和の日', '2026-05-03': '憲法記念日', '2026-05-04': 'みどりの日',
+      '2026-05-05': 'こどもの日', '2026-05-06': '振替休日', '2026-07-20': '海の日', '2026-08-11': '山の日',
+      '2026-09-21': '敬老の日', '2026-09-22': '国民の休日', '2026-09-23': '秋分の日', '2026-10-12': 'スポーツの日',
+      '2026-11-03': '文化の日', '2026-11-23': '勤労感謝の日',
+      '2027-01-01': '元日', '2027-01-11': '成人の日', '2027-02-11': '建国記念の日', '2027-02-23': '天皇誕生日',
+      '2027-03-21': '春分の日', '2027-03-22': '振替休日', '2027-04-29': '昭和の日', '2027-05-03': '憲法記念日',
+      '2027-05-04': 'みどりの日', '2027-05-05': 'こどもの日', '2027-07-19': '海の日', '2027-08-11': '山の日',
+      '2027-09-20': '敬老の日', '2027-09-23': '秋分の日', '2027-10-11': 'スポーツの日', '2027-11-03': '文化の日',
+      '2027-11-23': '勤労感謝の日'
+    };
+    // 祝日名を冬季休業より優先する（例: 2027/1/1は「元日」）
+    const getOverlayLabel = (iso) => (iso && HOLIDAY_LABELS[iso]) || (isWinterBreakDate(iso) ? WINTER_BREAK_LABEL : '');
 
     const getSubjectStyle = (subject) => {
       if (!subject) return 'bg-white border-gray-200';
@@ -622,12 +637,12 @@
       return weeks;
     };
 
-    const TimetableCell = ({ day, periodIndex, data, onChange, readOnly, winterChar }) => {
+    const TimetableCell = ({ day, periodIndex, data, onChange, readOnly, overlayChar, overlayIsHoliday }) => {
       const cellData = data || { subject: '', detail: '' };
-      if (winterChar !== undefined) {
+      if (overlayChar !== undefined) {
         return (
-          <div className="relative h-full w-full flex items-center justify-center rounded-md border overflow-hidden bg-sky-100 text-sky-900 border-sky-300">
-            <span className="text-5xl md:text-6xl font-black leading-none">{winterChar}</span>
+          <div className={`relative h-full w-full flex items-center justify-center rounded-md border overflow-hidden ${overlayIsHoliday ? 'bg-rose-100 text-rose-900 border-rose-300' : 'bg-sky-100 text-sky-900 border-sky-300'}`}>
+            <span className="text-5xl md:text-6xl font-black leading-none">{overlayChar}</span>
           </div>
         );
       }
@@ -1294,8 +1309,8 @@
       const schoolWeeks = getSchoolYearWeeks(schoolStartDate);
       const todayDateStr = `${new Date().getMonth() + 1}/${new Date().getDate()}`;
       const isCurrentWeek = weekNo === getSchoolWeekNumber(new Date(), schoolStartDate);
-      const winterByDay = {};
-      DAYS.forEach((day, i) => { winterByDay[day] = activeTab === 'weekly' && isWinterBreakDate(weekDates[i] && weekDates[i].iso); });
+      const overlayByDay = {};
+      DAYS.forEach((day, i) => { overlayByDay[day] = activeTab === 'weekly' ? getOverlayLabel(weekDates[i] && weekDates[i].iso) : ''; });
 
       if (loading || !masterDataA || !masterDataB || !weeklyData) return <div className="h-screen w-full flex items-center justify-center text-gray-500 gap-2 bg-gray-50"><div className="spinner"></div>読み込み中...</div>;
 
@@ -1357,10 +1372,10 @@
                           const subject = (cell.subject || '').trim();
                           const detail = (cell.detail || '').replace(/[（(]\s*0[．.]5\s*[）)]\s*$/, '').trim();
                           const isToday = activeTab === 'weekly' && isCurrentWeek && weekDates[i] && weekDates[i].date === todayDateStr;
-                          const isWinter = !!winterByDay[day];
+                          const overlayLabel = overlayByDay[day] || '';
                           return (
-                            <button key={`mw-${day}-${periodIndex}`} onClick={() => { setMobileDay(day); setMobileViewMode('day'); }} className={`h-14 px-0.5 py-1 rounded-md border flex flex-col items-center justify-center overflow-hidden ${isWinter ? 'bg-sky-100 text-sky-900 border-sky-300' : subject && subject !== 'なし' ? getSubjectStyle(subject) : 'bg-gray-50 border-gray-100'} ${isToday ? 'ring-2 ring-blue-400 ring-inset' : ''}`}>
-                              {isWinter ? <span className="text-2xl font-black leading-none">{WINTER_BREAK_LABEL[periodIndex] || ''}</span> : (<React.Fragment>{subject && subject !== 'なし' && <span className="text-xs font-bold leading-tight break-all">{subject}</span>}{detail && <span className="w-full text-[9px] leading-tight truncate opacity-80">{detail}</span>}</React.Fragment>)}
+                            <button key={`mw-${day}-${periodIndex}`} onClick={() => { setMobileDay(day); setMobileViewMode('day'); }} className={`h-14 px-0.5 py-1 rounded-md border flex flex-col items-center justify-center overflow-hidden ${overlayLabel ? (overlayLabel === WINTER_BREAK_LABEL ? 'bg-sky-100 text-sky-900 border-sky-300' : 'bg-rose-100 text-rose-900 border-rose-300') : subject && subject !== 'なし' ? getSubjectStyle(subject) : 'bg-gray-50 border-gray-100'} ${isToday ? 'ring-2 ring-blue-400 ring-inset' : ''}`}>
+                              {overlayLabel ? <span className="text-2xl font-black leading-none">{overlayLabel[periodIndex] || ''}</span> : (<React.Fragment>{subject && subject !== 'なし' && <span className="text-xs font-bold leading-tight break-all">{subject}</span>}{detail && <span className="w-full text-[9px] leading-tight truncate opacity-80">{detail}</span>}</React.Fragment>)}
                             </button>
                           );
                         })}
@@ -1390,7 +1405,7 @@
                             <span className="text-xl font-bold text-gray-700">{row.label}</span>
                             {time && <span className="text-[10px] leading-tight text-center">{time}</span>}
                           </div>
-                          <div className="flex-1 h-24"><TimetableCell day={mobileDay} periodIndex={row.dataIndex} data={currentSchedule[mobileDay]?.classes[row.dataIndex]} onChange={(d, idx, f, v) => handleChange(d, idx, f, v)} winterChar={winterByDay[mobileDay] ? (WINTER_BREAK_LABEL[row.dataIndex] || '') : undefined} /></div>
+                          <div className="flex-1 h-24"><TimetableCell day={mobileDay} periodIndex={row.dataIndex} data={currentSchedule[mobileDay]?.classes[row.dataIndex]} onChange={(d, idx, f, v) => handleChange(d, idx, f, v)} overlayChar={overlayByDay[mobileDay] ? (overlayByDay[mobileDay][row.dataIndex] || '') : undefined} overlayIsHoliday={!!overlayByDay[mobileDay] && overlayByDay[mobileDay] !== WINTER_BREAK_LABEL} /></div>
                         </div>
                       );
                     }
@@ -1445,7 +1460,7 @@
                       <div className={`${row.height || 'h-24 md:h-28'} print-cell-h flex flex-col items-center justify-center bg-gray-50 rounded-lg text-gray-500 ${row.type === 'class' ? 'print-class-cell' : 'print-break-cell'} print-time-col`}><span className="text-sm font-bold text-gray-700">{row.label}</span></div>
                       {displayDays.map(day => {
                         if (row.type === 'class') {
-                          return <div key={`${day}-${row.id}`} className={`${row.height || 'h-24 md:h-28'} print-cell-h relative flex flex-col ${row.type === 'class' ? 'print-class-cell' : 'print-break-cell'}`}><TimetableCell day={day} periodIndex={row.dataIndex} data={currentSchedule[day]?.classes[row.dataIndex]} onChange={(d, idx, f, v) => handleChange(d, idx, f, v)} winterChar={winterByDay[day] ? (WINTER_BREAK_LABEL[row.dataIndex] || '') : undefined} /></div>;
+                          return <div key={`${day}-${row.id}`} className={`${row.height || 'h-24 md:h-28'} print-cell-h relative flex flex-col ${row.type === 'class' ? 'print-class-cell' : 'print-break-cell'}`}><TimetableCell day={day} periodIndex={row.dataIndex} data={currentSchedule[day]?.classes[row.dataIndex]} onChange={(d, idx, f, v) => handleChange(d, idx, f, v)} overlayChar={overlayByDay[day] ? (overlayByDay[day][row.dataIndex] || '') : undefined} overlayIsHoliday={!!overlayByDay[day] && overlayByDay[day] !== WINTER_BREAK_LABEL} /></div>;
                         } else {
                           const isActive = currentSchedule[day]?.breaks ? currentSchedule[day].breaks[row.id] !== false : true;
                           return <div key={`${day}-${row.id}`} onClick={() => handleChange(day, 'break', row.id, null)} className={`relative flex items-center justify-center h-full rounded-lg border border-slate-200 text-[10px] font-medium text-slate-500 print-break-cell cursor-pointer transition-colors hover:opacity-80 ${isActive ? 'bg-blue-50 text-blue-600' : 'diagonal-stripe print-diagonal'}`}>{isActive ? row.label : ''}</div>;
